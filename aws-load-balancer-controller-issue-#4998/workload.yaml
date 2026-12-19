@@ -1,0 +1,40 @@
+apiVersion: v1
+kind: Namespace
+metadata: {name: h2repro}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: nginx-h2c, namespace: h2repro}
+data:
+  default.conf: |
+    server {
+      listen 8080 http2;          # cleartext HTTP/2 (h2c), no TLS
+      location / { return 200 "proto=$server_protocol\n"; }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: h2-echo, namespace: h2repro}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: h2-echo}}
+  template:
+    metadata: {labels: {app: h2-echo}}
+    spec:
+      containers:
+      - name: nginx
+        image: nginx:1.27
+        ports: [{containerPort: 8080}]
+        volumeMounts: [{name: conf, mountPath: /etc/nginx/conf.d}]
+      volumes: [{name: conf, configMap: {name: nginx-h2c}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: h2-echo, namespace: h2repro}
+spec:
+  selector: {app: h2-echo}
+  ports:
+  - name: http
+    port: 8080
+    targetPort: 8080
+    appProtocol: kubernetes.io/h2c   # should drive HTTP2 on the HTTPS rule's TG
